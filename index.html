@@ -947,7 +947,12 @@ table.kv td.num { color: #79c0ff; }
   };
 
   function pickCols(spec, width) {
-    if (spec === 'all' || spec == null) {
+    // `false` means "the user selected no columns", which the interface states as
+    // "none selected means all". It used to fall through to spec.filter() and throw
+    // "spec.filter is not a function" -- so ticking an operation such as Validate
+    // emails without picking a column crashed the run, contradicting the on-screen
+    // copy. Found by driving the demo's default plan, not by the unit suite.
+    if (spec === 'all' || spec == null || spec === false) {
       var all = [];
       for (var i = 0; i < width; i++) all.push(i);
       return all;
@@ -1207,6 +1212,26 @@ table.kv td.num { color: #79c0ff; }
   var LIMIT = 25;
   var SHOP = 'https://biglolos.gumroad.com/l/clean-room?utm_campaign=clean-room-demo';
 
+  // A visitor arriving from a link usually has no CSV on their clipboard. An empty
+  // drop zone turns "try it" into "go make a test file first", which is the same
+  // barrier as a signup. So the demo opens with a real, deliberately messy file
+  // already cleaned -- profile, table and change log all populated before the first
+  // click. Dropping their own file replaces it.
+  var SAMPLE = [
+    "order id,customer name,email,phone,order date,total,status,notes",
+    "1001,  john SMITH  ,  John.Smith@Example.COM ,(555) 123-4567,2026-01-15,\"$1,240.00\",new,",
+    "1002,MARY jones,mary.jones@example.com,555.987.6543,03/14/2026,$89.50,shipped,",
+    "1003,patrick O'BRIEN, patrick.obrien@example.com ,+1 555 222 3333,2026-07-04,$15.00,new,\"called twice\nleft message\"",
+    "1004,  ana  lopez ,ANA.LOPEZ@EXAMPLE.COM,(555) 444-9999,Jan 5 2026,$0.00,refunded,",
+    "1005,,no-email@example.com,555 777 1212,2026-02-30,$42.10,new,impossible date",
+    "1006,DAVID kim,david.kim@example.com,555-333-8080,2026-02-14,$399.99,shipped,",
+    " ,,,,,,,",
+    "1001,  john SMITH  ,  John.Smith@Example.COM ,(555) 123-4567,2026-01-15,\"$1,240.00\",new,",
+    "1007,  sarah   CONNOR ,sarah.connor@example.com,555 909 1010,12/31/2026,\"$7,500.00\",new,\"big order\nneeds invoice\"",
+    "1008,TOM  baker,tom.baker@example.com,,2026-03-01,$19.99,new,no phone",
+    "1009,Priya  Raman,priya.raman@example.com,(555) 666-2020,2026-03-02,$230.00,new,"
+  ].join('\n');
+
   var E = window.CleanRoomEngine;
   var parse = E.parseCSV;
 
@@ -1230,6 +1255,75 @@ table.kv td.num { color: #79c0ff; }
     }
     return table;
   };
+
+  function start() {
+    var root = document.documentElement;
+    try {
+      if (!window.CleanRoomUI || !window.CleanRoomUI.loadText) {
+        root.setAttribute('data-demo-preload', 'no-ui');
+        return;
+      }
+      window.CleanRoomUI.loadText(SAMPLE, 'sample-messy-orders.csv');
+      root.setAttribute('data-demo-preload', 'loaded');
+
+      // Defaults leave only trim + blank-row removal on, so the first view showed a
+      // two-line change log and raw-looking data -- an underwhelming first impression
+      // of a tool whose whole point is the change log. Turn on the operations that
+      // demonstrate it, then run. Day-first stays OFF: the sample's dates are US
+      // (03/14/2026 would be re-read as 3 March), and quietly mis-reading them would
+      // be the opposite of the point.
+      ['opt-redupe', 'opt-case', 'opt-dates', 'opt-emails', 'opt-phones'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el && !el.checked) {
+          el.checked = true;
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+
+      // ...and point each operation at the column it is actually for. Leaving the
+      // column pickers empty means "all columns", which for phone-to-digits strips
+      // the separators out of dates and totals as well -- the preview went
+      // 2026-01-15 -> 20260115 and 1,240.00 -> 124000. Naming the columns is what a
+      // careful user would do, so the demo should show that, not the wreckage.
+      var target = {
+        'case-cols': 'customer name',
+        'dates-cols': 'order date',
+        'emails-cols': 'email',
+        'phones-cols': 'phone'
+      };
+      Object.keys(target).forEach(function (id) {
+        var sel = document.getElementById(id);
+        if (!sel) return;
+        for (var i = 0; i < sel.options.length; i++) {
+          if (String(sel.options[i].text || '').trim().toLowerCase() === target[id]) {
+            sel.options[i].selected = true;
+            break;
+          }
+        }
+      });
+
+      window.CleanRoomUI.run();
+      root.setAttribute('data-demo-preload', 'ran');
+    } catch (e) {
+      // A demo that fails to preload must still work by hand.
+      // Record WHY on the document, because console output is invisible to a
+      // headless dump and a silent catch makes a broken demo look merely idle.
+      root.setAttribute('data-demo-preload', 'threw: ' + (e && e.message ? e.message : String(e)));
+      if (window.console && console.warn) console.warn('sample preload skipped:', e);
+    }
+  }
+
+  // Defer to a later task: the app registers its own DOMContentLoaded handler, which
+  // resets the option checkboxes to their defaults. Running on the same event meant
+  // the gate ticked the operations, run() applied them, and then the app's init
+  // unticked them again -- the change log showed six operations while the checkboxes
+  // read blank, and "remove exact duplicates" never actually ran.
+  function defer() { setTimeout(start, 0); }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', defer);
+  } else {
+    defer();
+  }
 })();
 
 /* CLEAN ROOM — interface. Talks only to window.CleanRoomEngine and the DOM.
