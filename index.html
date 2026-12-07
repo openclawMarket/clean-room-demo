@@ -513,7 +513,7 @@ table.kv td.num { color: #79c0ff; }
   <span class="pill">runs offline</span>
 </header>
 
-<div class="demo-bar" id="demo-bar" hidden><strong>Demo</strong> &mdash; this is the real cleaner running on the first <b id="demo-limit">25</b> of <b id="demo-total">0</b> rows in your file. The paid build cleans all of them.<a id="demo-buy" href="#" rel="noopener">Get the full version &mdash; $29</a></div>
+<div class="demo-bar" id="demo-bar" hidden><strong>Demo</strong> <span id="demo-say">&mdash; this is the real cleaner. Your files load the first <b id="demo-limit">25</b> of <b id="demo-total">25</b> rows here; the paid build cleans all of them.</span><a id="demo-buy" href="#" rel="noopener">Get the full version &mdash; $29</a></div>
 
 
 <main class="grid">
@@ -1255,11 +1255,31 @@ table.kv td.num { color: #79c0ff; }
   var E = window.CleanRoomEngine;
   var parse = E.parseCSV;
 
+  // The banner carries the only route from the demo to the paid listing, so it has to
+  // appear on EVERY load, not just on files larger than the cap. It used to be
+  // announced only when rows > LIMIT, which meant the preloaded 11-row sample showed
+  // no cap disclosure and no buy link at all -- the page a stranger lands on had no
+  // visible way to buy. Both sentences name both numbers so neither case is a guess,
+  // and the wording is exact about which rows are being cleaned.
+  function sentence(total) {
+    var n = total.toLocaleString();
+    var limit = '<b id="demo-limit">' + LIMIT + '</b>';
+    var used = '<b id="demo-total">' + n + '</b>';
+    if (total > LIMIT) {
+      return '&mdash; this is the real cleaner, running on the first ' + limit +
+        ' of ' + used + ' rows in your file. Your files load the first ' + LIMIT +
+        ' rows here; the paid build cleans all of them.';
+    }
+    return '&mdash; this is the real cleaner, running on all ' + used +
+      ' rows of this sample, uncut. Your own files load the first ' + limit +
+      ' rows here; the paid build cleans all of them.';
+  }
+
   function announce(total) {
     var bar = document.getElementById('demo-bar');
     if (!bar) return;
-    document.getElementById('demo-total').textContent = total.toLocaleString();
-    document.getElementById('demo-limit').textContent = String(LIMIT);
+    var say = document.getElementById('demo-say');
+    if (say) say.innerHTML = sentence(total);
     var buy = document.getElementById('demo-buy');
     if (buy) buy.setAttribute('href', SHOP);
     bar.hidden = false;
@@ -1267,11 +1287,15 @@ table.kv td.num { color: #79c0ff; }
 
   E.parseCSV = function (text) {
     var table = parse(text);
-    if (table && table.rows && table.rows.length > LIMIT) {
+    if (table && table.rows) {
       var total = table.rows.length;
-      announce(total);
-      table.rows = table.rows.slice(0, LIMIT);
-      table.demoLimitedFrom = total;
+      // total === 0 is the interface's empty-state probe; announcing there would
+      // flash "0 rows" before the sample lands.
+      if (total > 0) announce(total);
+      if (total > LIMIT) {
+        table.rows = table.rows.slice(0, LIMIT);
+        table.demoLimitedFrom = total;
+      }
     }
     return table;
   };
