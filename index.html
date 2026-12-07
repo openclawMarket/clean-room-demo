@@ -933,10 +933,35 @@ table.kv td.num { color: #79c0ff; }
   var PHONE_CHARS_RE = /^[+(]?[0-9()+\-.\s]+$/;
   var MONEY_RE = /^[^0-9]*[0-9][0-9,]*\.[0-9]{1,2}$/;
 
+  // Date *shapes*, whether or not the day actually exists. normaliseDate rejects
+  // 2026-02-30, but rejecting a value is not the same as ignoring it: the shape is
+  // still unmistakably a date, so no other operation may touch it. Without this test
+  // the phone step stripped "2026-02-30" to "20260230" -- an 8-digit run passes the
+  // length test for a phone number -- and rewrote the exact cell the change log
+  // promised to leave untouched. The bundled sample hides it because its impossible
+  // date is the only one in the file.
+  var DATE_SHAPES = [
+    /^\d{4}[-\/]\d{1,2}[-\/]\d{1,2}$/,        // 2026-02-30, 2026/2/30
+    /^\d{1,2}[-\/.]\d{1,2}[-\/.]\d{4}$/,      // 30-02-2026, 2/30/2026
+    /^\d{1,2}[ \-][A-Za-z]{3,9}[ \-]\d{4}$/,  // 30 Feb 2026
+    /^[A-Za-z]{3,9}\.? \d{1,2},? \d{4}$/,     // Feb 30, 2026
+    /^(19|20)\d{6}$/                          // 20260230, compact
+  ];
+
+  function looksLikeDateShape(v) {
+    if (isBlank(v)) return false;
+    var s = String(v).trim();
+    if (normaliseDate(s) !== null || normaliseDate(s, { dayFirst: true }) !== null) return true;
+    for (var i = 0; i < DATE_SHAPES.length; i++) {
+      if (DATE_SHAPES[i].test(s)) return true;
+    }
+    return false;
+  }
+
   function looksLikePhone(v) {
     if (isBlank(v)) return false;
     var s = String(v).trim();
-    if (normaliseDate(s) !== null) return false;       // a real date is not a phone
+    if (looksLikeDateShape(s)) return false;           // a date, valid or not, is not a phone
     if (MONEY_RE.test(s)) return false;                // 120.00 / $1,240.00 is money
     if (!PHONE_CHARS_RE.test(s)) return false;         // letters, slashes, commas, %
     var digits = s.replace(/\D/g, '');
@@ -1032,7 +1057,11 @@ table.kv td.num { color: #79c0ff; }
           if (isBlank(dv)) continue;
           var iso = normaliseDate(dv, { dayFirst: !!p.dates.dayFirst });
           if (iso && iso !== dv) { rows[r3][cd] = iso; dchanged++; }
-          else if (!iso) dfail++;
+          // Only count a failure on a cell that actually looks like a date. With no
+          // columns selected the operation scans every column, so counting every
+          // unparseable cell reported "150 unparseable" on a 25-row file whose own
+          // column header said "DATE · 1 INVALID".
+          else if (!iso && looksLikeDateShape(dv)) dfail++;
         }
       }
       pushLog(log, 'dates', 'Dates normalised to YYYY-MM-DD' + (dfail ? ' (' + dfail + ' unparseable left untouched)' : ''), dchanged);
@@ -1205,6 +1234,7 @@ table.kv td.num { color: #79c0ff; }
     normaliseEmail: normaliseEmail,
     normalisePhone: normalisePhone,
     looksLikePhone: looksLikePhone,
+    looksLikeDateShape: looksLikeDateShape,
     toNumber: toNumber,
     titleCase: titleCase,
     applyPlan: applyPlan,
@@ -1572,6 +1602,10 @@ table.kv td.num { color: #79c0ff; }
 
     state.table = table;
     state.cleaned = null;
+    // A new file must not inherit the previous file's result line. Loading a second
+    // file used to leave "7 operations applied · 33 cells rewritten" under Run clean
+    // while the Changes tab correctly said nothing had run yet.
+    $('run-note').textContent = '';
     state.log = [];
     state.profile = E.profileTable(table);
     state.fileName = (name || 'data').replace(/\.[^.]+$/, '') || 'data';
@@ -1700,7 +1734,8 @@ table.kv td.num { color: #79c0ff; }
     var sum = E.summariseLog(out.log);
     $('run-note').textContent = out.log.length
       ? out.log.length + ' operation' + (out.log.length === 1 ? '' : 's') + ' applied · ' +
-        fmt(sum.cellsChanged) + ' cells rewritten · ' + fmt(state.table.rows.length - out.table.rows.length) + ' rows removed'
+        fmt(sum.cellsChanged) + ' cells rewritten · ' + fmt(state.table.rows.length - out.table.rows.length) +
+        ' row' + (state.table.rows.length - out.table.rows.length === 1 ? '' : 's') + ' removed'
       : 'Nothing changed — this data was already clean on those rules.';
   }
 
