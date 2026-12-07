@@ -924,6 +924,25 @@ table.kv td.num { color: #79c0ff; }
     return (plus ? '+' : '') + digits;
   }
 
+  // normalisePhone keeps only digits. That is right on a phone number and
+  // destructive on anything else, and because an empty column selection means
+  // "all columns", ticking the phone option without choosing a column used to
+  // rewrite every cell in the file: 120.00 -> 12000, 0.99 -> 099, and a date
+  // already normalised to 2026-03-05 -> 20260305. So a cell is normalised only
+  // when it actually looks like a phone number.
+  var PHONE_CHARS_RE = /^[+(]?[0-9()+\-.\s]+$/;
+  var MONEY_RE = /^[^0-9]*[0-9][0-9,]*\.[0-9]{1,2}$/;
+
+  function looksLikePhone(v) {
+    if (isBlank(v)) return false;
+    var s = String(v).trim();
+    if (normaliseDate(s) !== null) return false;       // a real date is not a phone
+    if (MONEY_RE.test(s)) return false;                // 120.00 / $1,240.00 is money
+    if (!PHONE_CHARS_RE.test(s)) return false;         // letters, slashes, commas, %
+    var digits = s.replace(/\D/g, '');
+    return digits.length >= 7 && digits.length <= 15;  // E.164 caps at 15 digits
+  }
+
   // ------------------------------------------------------------- cleaning
 
   function newLog() { return []; }
@@ -1039,7 +1058,7 @@ table.kv td.num { color: #79c0ff; }
       for (var r5 = 0; r5 < rows.length; r5++) {
         for (var q = 0; q < pcols.length; q++) {
           var cp = pcols[q], pv = rows[r5][cp];
-          if (isBlank(pv)) continue;
+          if (!looksLikePhone(pv)) continue;
           var np = normalisePhone(pv);
           if (np && np !== pv) { rows[r5][cp] = np; pchanged++; }
         }
@@ -1185,6 +1204,7 @@ table.kv td.num { color: #79c0ff; }
     normaliseDate: normaliseDate,
     normaliseEmail: normaliseEmail,
     normalisePhone: normalisePhone,
+    looksLikePhone: looksLikePhone,
     toNumber: toNumber,
     titleCase: titleCase,
     applyPlan: applyPlan,
