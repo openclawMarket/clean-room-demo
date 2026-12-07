@@ -1,0 +1,1733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CLEAN ROOM — local CSV cleaning</title>
+<meta name="description" content="Clean, de-duplicate and profile CSV files without uploading them anywhere.">
+<style>
+:root {
+  --bg: #0d1117;
+  --panel: #151b23;
+  --panel-2: #1b232d;
+  --line: #263039;
+  --text: #e6edf3;
+  --dim: #8b98a5;
+  --faint: #5c6b7a;
+  --accent: #3fb950;
+  --accent-dim: #1f6f33;
+  --blue: #58a6ff;
+  --warn: #d29922;
+  --bad: #f85149;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+body {
+  background-image:
+    linear-gradient(180deg, rgba(63,185,80,0.04), transparent 320px),
+    repeating-linear-gradient(0deg, rgba(255,255,255,0.012) 0 1px, transparent 1px 3px);
+}
+
+/* ---------------------------------------------------------------- header */
+
+.top {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 18px 22px 16px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, #10161d, #0d1117);
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+
+.brand {
+  font-family: var(--mono);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.brand .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(63,185,80,0.16);
+}
+
+.brand .ver {
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.1em;
+  color: var(--faint);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 1px 5px;
+}
+
+.sub { color: var(--dim); font-size: 12.5px; }
+
+.top .spacer { flex: 1 1 auto; }
+
+.pill {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border: 1px solid var(--accent-dim);
+  background: rgba(63,185,80,0.07);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+/* ----------------------------------------------------------------- grid */
+
+.grid {
+  display: grid;
+  grid-template-columns: 372px minmax(0, 1fr);
+  gap: 16px;
+  padding: 16px 22px 40px;
+  align-items: start;
+}
+
+@media (max-width: 980px) {
+  .grid { grid-template-columns: 1fr; }
+}
+
+.col-left {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  position: sticky;
+  top: 74px;
+  max-height: calc(100vh - 90px);
+  overflow-y: auto;
+  padding-right: 3px;
+}
+@media (max-width: 980px) { .col-left { position: static; } }
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px 15px 15px;
+}
+
+.card h2 {
+  margin: 0 0 11px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card h2::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+/* ----------------------------------------------------------------- drop */
+
+.drop {
+  position: relative;
+  border: 1px dashed #34414f;
+  border-radius: 7px;
+  padding: 20px 14px;
+  text-align: center;
+  color: var(--dim);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color .12s, background .12s;
+  background: var(--panel-2);
+}
+
+.drop:hover, .drop.over { border-color: var(--accent-dim); background: rgba(63,185,80,0.05); color: var(--text); }
+.drop strong { color: var(--text); display: block; margin-bottom: 3px; font-size: 13px; }
+.drop input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+textarea {
+  width: 100%;
+  min-height: 92px;
+  margin-top: 9px;
+  background: #0b1016;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 9px 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  resize: vertical;
+}
+
+textarea:focus { outline: none; border-color: var(--accent-dim); }
+
+.meta {
+  margin-top: 10px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--dim);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.meta b { color: var(--text); font-weight: 600; }
+
+/* ---------------------------------------------------------------- inputs */
+
+label.chk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+label.chk input { accent-color: var(--accent); width: 14px; height: 14px; cursor: pointer; }
+
+.subopt { margin: 2px 0 8px 22px; display: flex; gap: 6px; flex-wrap: wrap; }
+
+select, input[type=text] {
+  background: #0b1016;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 5px 7px;
+  font-family: var(--sans);
+  font-size: 12px;
+}
+
+select:focus, input[type=text]:focus { outline: none; border-color: var(--accent-dim); }
+
+select.multisel {
+  width: 100%;
+  margin: 2px 0 10px 22px;
+  width: calc(100% - 22px);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+select.multisel option { padding: 2px 4px; }
+
+.hint { font-size: 11px; color: var(--faint); margin-left: 22px; }
+
+button {
+  font-family: var(--sans);
+  font-size: 12.5px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  padding: 7px 11px;
+  cursor: pointer;
+  transition: background .12s, border-color .12s;
+}
+
+button:hover { background: #222c38; border-color: #37424f; }
+
+button.primary {
+  width: 100%;
+  margin-top: 12px;
+  background: var(--accent-dim);
+  border-color: #2c8f43;
+  color: #eaffef;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 10px;
+}
+
+button.primary:hover { background: #268039; }
+
+button.ghost { background: transparent; color: var(--dim); margin-top: 8px; font-size: 11.5px; padding: 5px 9px; }
+button.ghost:hover { color: var(--text); }
+
+button:disabled { opacity: .45; cursor: not-allowed; }
+
+button.dl {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin-bottom: 7px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+button.dl::before { content: "\2193  "; color: var(--blue); }
+
+.divider { height: 1px; background: var(--line); margin: 11px 0; }
+
+/* ------------------------------------------------------------------ tabs */
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 0;
+}
+
+.tabs button {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 9px 14px;
+}
+
+.tabs button:hover { background: transparent; color: var(--text); }
+.tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
+.tabs .count { color: var(--faint); margin-left: 5px; }
+
+.pane {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-top: none;
+  border-radius: 0 0 8px 8px;
+  padding: 0;
+  min-height: 540px;
+  max-height: calc(100vh - 190px);
+  overflow: auto;
+}
+
+.pane .empty {
+  padding: 44px 20px;
+  text-align: center;
+  color: var(--faint);
+  font-size: 12.5px;
+}
+
+/* ----------------------------------------------------------------- table */
+
+table.data {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  width: max-content;
+  min-width: 100%;
+}
+
+table.data th {
+  position: sticky;
+  top: 0;
+  background: #1b232d;
+  color: var(--text);
+  text-align: left;
+  font-weight: 600;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  white-space: nowrap;
+  z-index: 2;
+}
+
+table.data th .typ {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 400;
+  color: var(--faint);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+table.data td {
+  padding: 5px 10px;
+  border-bottom: 1px solid #1c242e;
+  border-right: 1px solid #1c242e;
+  color: #cbd5e0;
+  white-space: nowrap;
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+table.data tr:nth-child(even) td { background: rgba(255,255,255,0.014); }
+table.data tr:hover td { background: rgba(88,166,255,0.06); }
+
+table.data td.rownum, table.data th.rownum {
+  color: var(--faint);
+  text-align: right;
+  background: #12181f;
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+
+table.data th.rownum { z-index: 3; }
+
+.tc-empty { color: var(--faint); font-style: italic; }
+.tc-number { color: #79c0ff; }
+.tc-date { color: #d2a8ff; }
+.tc-email { color: #7ee787; }
+.tc-bad { color: var(--bad); }
+
+.note {
+  padding: 9px 12px;
+  font-size: 11.5px;
+  color: var(--dim);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+  font-family: var(--sans);
+}
+
+.note b { color: var(--text); }
+
+/* ----------------------------------------------------- profile / changes */
+
+.pad { padding: 14px 16px; }
+
+table.kv {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  margin-bottom: 18px;
+}
+
+table.kv th {
+  text-align: left;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+  padding: 6px 10px 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+
+table.kv td {
+  padding: 6px 10px 6px 0;
+  border-bottom: 1px solid #1c242e;
+  color: #cbd5e0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  vertical-align: top;
+}
+
+table.kv td.name { color: var(--text); font-weight: 600; }
+table.kv td.num { color: #79c0ff; }
+
+.bar {
+  display: inline-block;
+  height: 5px;
+  background: var(--accent-dim);
+  border-radius: 3px;
+  vertical-align: middle;
+  margin-right: 6px;
+  min-width: 2px;
+}
+
+.summary {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-dim);
+  background: rgba(63,185,80,0.06);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: #a5e8b5;
+  line-height: 1.6;
+}
+
+.summary b { color: #d6ffe0; }
+
+.logrow td { font-family: var(--sans); font-size: 12px; }
+.logrow td.op { font-family: var(--mono); color: var(--blue); }
+.logrow td.cells { color: var(--accent); font-family: var(--mono); }
+
+.err {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--bad);
+  border-radius: 6px;
+  background: rgba(248,81,73,0.08);
+  color: #ffb3ae;
+  font-size: 12px;
+}
+
+.row { display: flex; gap: 8px; align-items: center; }
+.row select { flex: 1; }
+
+/* ------------------------------------------------------------ demo banner */
+.demo-bar {
+  margin: 0;
+  padding: 11px 22px;
+  font-size: 13px;
+  color: var(--text);
+  background: linear-gradient(180deg, rgba(210,153,34,0.16), rgba(210,153,34,0.07));
+  border-bottom: 1px solid rgba(210,153,34,0.45);
+}
+.demo-bar strong { color: var(--warn); letter-spacing: .06em; text-transform: uppercase; font-size: 11px; }
+.demo-bar b { color: var(--text); font-variant-numeric: tabular-nums; }
+.demo-bar a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px solid var(--accent-dim);
+  margin-left: 6px;
+  white-space: nowrap;
+}
+.demo-bar a:hover { color: #56d364; border-bottom-color: var(--accent); }
+
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand"><span class="dot"></span> CLEAN ROOM <span class="ver">v1.0</span></div>
+  <div class="sub">Fix messy spreadsheets without uploading them anywhere.</div>
+  <div class="spacer"></div>
+  <span class="pill">runs offline</span>
+</header>
+
+<div class="demo-bar" id="demo-bar" hidden><strong>Demo</strong> &mdash; this is the real cleaner running on the first <b id="demo-limit">25</b> of <b id="demo-total">0</b> rows in your file. The paid build cleans all of them.<a id="demo-buy" href="#" rel="noopener">Get the full version &mdash; $29</a></div>
+
+
+<main class="grid">
+
+  <section class="col-left">
+
+    <div class="card">
+      <h2>1 · Load</h2>
+      <div class="drop" id="drop">
+        <strong>Drop a CSV here</strong>
+        or click to choose a file
+        <input type="file" id="file" accept=".csv,.tsv,.txt,text/csv">
+      </div>
+      <button class="ghost" id="paste-toggle">or paste text instead</button>
+      <textarea id="paste" placeholder="Paste comma, tab or semicolon separated data here" hidden></textarea>
+      <button class="ghost" id="paste-load" hidden>Load pasted data</button>
+      <div class="meta" id="file-meta"></div>
+      <div class="err" id="load-err" hidden></div>
+    </div>
+
+    <div class="card" id="ops-card" hidden>
+      <h2>2 · Clean</h2>
+
+      <label class="chk"><input type="checkbox" id="opt-trim" checked> Trim whitespace</label>
+      <label class="chk"><input type="checkbox" id="opt-collapse" checked> Collapse repeated spaces</label>
+      <label class="chk"><input type="checkbox" id="opt-blank" checked> Remove rows that are entirely blank</label>
+      <label class="chk"><input type="checkbox" id="opt-redupe"> Remove exact duplicate rows</label>
+
+      <div class="divider"></div>
+
+      <label class="chk"><input type="checkbox" id="opt-case"> Change text case</label>
+      <div class="subopt">
+        <select id="case-mode">
+          <option value="title">Title Case</option>
+          <option value="upper">UPPERCASE</option>
+          <option value="lower">lowercase</option>
+        </select>
+      </div>
+      <div class="hint">Columns — none selected means all</div>
+      <select id="case-cols" multiple size="4" class="multisel"></select>
+
+      <label class="chk"><input type="checkbox" id="opt-dates"> Normalise dates to YYYY-MM-DD</label>
+      <label class="chk" style="margin-left:22px"><input type="checkbox" id="opt-dayfirst"> Read ambiguous dates day-first</label>
+      <div class="hint">Columns — none selected means all</div>
+      <select id="dates-cols" multiple size="4" class="multisel"></select>
+
+      <label class="chk"><input type="checkbox" id="opt-emails"> Clean email addresses</label>
+      <div class="hint">Trim, lowercase, flag anything invalid</div>
+      <select id="emails-cols" multiple size="3" class="multisel"></select>
+
+      <label class="chk"><input type="checkbox" id="opt-phones"> Normalise phone numbers</label>
+      <div class="hint">Reduce to digits, keeping a leading plus</div>
+      <select id="phones-cols" multiple size="3" class="multisel"></select>
+
+      <div class="divider"></div>
+
+      <label class="chk"><input type="checkbox" id="opt-dedupe"> Keep one row per key</label>
+      <div class="subopt">
+        <select id="dedupe-keep">
+          <option value="first">keep first</option>
+          <option value="last">keep last</option>
+        </select>
+      </div>
+      <div class="hint">Key columns — none selected means all columns</div>
+      <select id="dedupe-cols" multiple size="4" class="multisel"></select>
+
+      <div class="divider"></div>
+
+      <label class="chk"><input type="checkbox" id="opt-filter"> Filter rows</label>
+      <div class="subopt">
+        <select id="filter-col"></select>
+        <select id="filter-op">
+          <option value="contains">contains</option>
+          <option value="equals">equals</option>
+          <option value="notEquals">does not equal</option>
+          <option value="notEmpty">is not empty</option>
+          <option value="isEmpty">is empty</option>
+          <option value="gt">greater than</option>
+          <option value="lt">less than</option>
+        </select>
+      </div>
+      <div class="subopt" style="margin-top:0">
+        <input type="text" id="filter-value" placeholder="value to match" style="flex:1">
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="hint" style="margin-left:0;margin-bottom:4px">Drop columns from the output</div>
+      <div id="drop-cols"></div>
+
+      <button id="run" class="primary">Run clean</button>
+      <div class="hint" id="run-note" style="margin-left:0;margin-top:8px"></div>
+    </div>
+
+    <div class="card" id="merge-card" hidden>
+      <h2>Merge</h2>
+      <div class="drop" id="merge-drop">
+        <strong>Add a second file</strong>
+        rows are matched on one shared column
+        <input type="file" id="merge-file" accept=".csv,.tsv,.txt,text/csv">
+      </div>
+      <div class="meta" id="merge-status"></div>
+      <div id="merge-controls" hidden>
+        <div class="divider"></div>
+        <div class="hint" style="margin-left:0">Match this file's column</div>
+        <select id="merge-left" class="multisel" size="1"></select>
+        <div class="hint" style="margin-left:0">To the second file's column</div>
+        <select id="merge-right" class="multisel" size="1"></select>
+        <div class="subopt" style="margin-left:0;margin-top:8px">
+          <select id="merge-how">
+            <option value="left">keep every row here</option>
+            <option value="inner">keep only matches</option>
+          </select>
+        </div>
+        <button id="merge-go">Merge files</button>
+      </div>
+    </div>
+
+    <div class="card" id="export-card" hidden>
+      <h2>3 · Export</h2>
+      <button class="dl" id="dl-csv">Download cleaned CSV</button>
+      <button class="dl" id="dl-log">Download change log</button>
+      <button class="dl" id="dl-profile">Download column profile</button>
+    </div>
+
+  </section>
+
+  <section class="col-right">
+    <div class="tabs">
+      <button data-tab="preview" class="active">Preview</button>
+      <button data-tab="profile">Profile</button>
+      <button data-tab="changes">Changes</button>
+    </div>
+    <div class="pane" id="pane-preview"><div class="empty">Load a CSV to begin.</div></div>
+    <div class="pane" id="pane-profile" hidden></div>
+    <div class="pane" id="pane-changes" hidden></div>
+  </section>
+
+</main>
+
+<script>
+/* CLEAN ROOM — data cleaning engine.
+   Pure functions only: no DOM, no network, no globals beyond the export.
+   Runs both inlined in the shipped HTML file and under Node for the test suite. */
+(function (root) {
+  'use strict';
+
+  // ---------------------------------------------------------------- parsing
+
+  function countOutsideQuotes(line, delim) {
+    var n = 0, inQ = false;
+    for (var i = 0; i < line.length; i++) {
+      var ch = line[i];
+      if (ch === '"') { inQ = !inQ; continue; }
+      if (!inQ && ch === delim) n++;
+    }
+    return n;
+  }
+
+  // Pick the delimiter that produces the most consistent column count.
+  function sniffDelimiter(text) {
+    if (text && text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+    var lines = String(text || '').split(/\r?\n/).filter(function (l) { return l.trim().length; }).slice(0, 25);
+    if (!lines.length) return ',';
+    var cands = [',', ';', '\t', '|'];
+    var best = ',', bestScore = -1;
+    for (var c = 0; c < cands.length; c++) {
+      var d = cands[c];
+      var counts = lines.map(function (l) { return countOutsideQuotes(l, d); });
+      var avg = counts.reduce(function (a, b) { return a + b; }, 0) / counts.length;
+      if (avg <= 0) continue;
+      var variance = counts.reduce(function (a, b) { return a + (b - avg) * (b - avg); }, 0) / counts.length;
+      var score = avg / (1 + variance);
+      if (score > bestScore) { bestScore = score; best = d; }
+    }
+    return best;
+  }
+
+  // RFC4180-ish: quoted fields, doubled quotes, embedded newlines, CRLF or LF.
+  function parseCSV(text, delim) {
+    if (typeof text !== 'string') text = String(text == null ? '' : text);
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+    if (!delim) delim = sniffDelimiter(text);
+
+    var rows = [], row = [], field = '', inQ = false, i = 0;
+    while (i < text.length) {
+      var ch = text[i];
+      if (inQ) {
+        if (ch === '"') {
+          if (text[i + 1] === '"') { field += '"'; i += 2; continue; }
+          inQ = false; i++; continue;
+        }
+        field += ch; i++; continue;
+      }
+      if (ch === '"') { inQ = true; i++; continue; }
+      if (ch === delim) { row.push(field); field = ''; i++; continue; }
+      if (ch === '\r') { i++; continue; }
+      if (ch === '\n') { row.push(field); rows.push(row); row = []; field = ''; i++; continue; }
+      field += ch; i++;
+    }
+    row.push(field);
+    rows.push(row);
+
+    while (rows.length && rows[rows.length - 1].length === 1 && rows[rows.length - 1][0] === '') rows.pop();
+    if (!rows.length) return { headers: [], rows: [], width: 0 };
+
+    var headers = uniqueHeaders(rows.shift().map(function (h) { return String(h).trim(); }));
+    var width = headers.length;
+    var data = rows.map(function (r) {
+      var out = r.slice(0, width);
+      while (out.length < width) out.push('');
+      return out;
+    });
+    return { headers: headers, rows: data, width: width, delimiter: delim };
+  }
+
+  // Blank, duplicate and duplicate-after-trim header names get numbered suffixes.
+  function uniqueHeaders(headers) {
+    var seen = Object.create(null), out = [];
+    for (var i = 0; i < headers.length; i++) {
+      var base = headers[i] === '' ? 'column_' + (i + 1) : headers[i];
+      var name = base, n = 2;
+      while (seen[name.toLowerCase()]) { name = base + '_' + n; n++; }
+      seen[name.toLowerCase()] = true;
+      out.push(name);
+    }
+    return out;
+  }
+
+  function csvCell(v) {
+    var s = v == null ? '' : String(v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  function serializeCSV(table) {
+    var delim = table.delimiter || ',';
+    var lines = [table.headers.map(csvCell).join(delim)];
+    for (var r = 0; r < table.rows.length; r++) {
+      lines.push(table.rows[r].map(csvCell).join(delim));
+    }
+    return lines.join('\r\n') + '\r\n';
+  }
+
+  // -------------------------------------------------------------- profiling
+
+  var NUM_RE = /^[+-]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/;
+  var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
+  var URL_RE = /^(https?:\/\/|www\.)\S+$/i;
+  var MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+
+  function isBlank(v) { return v == null || String(v).trim() === ''; }
+
+  function toNumber(v) {
+    if (isBlank(v)) return null;
+    var s = String(v).trim().replace(/[,\s]/g, '');
+    if (!NUM_RE.test(String(v).trim())) return null;
+    var n = parseFloat(s);
+    return isFinite(n) ? n : null;
+  }
+
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+
+  function validYMD(y, m, d) {
+    if (y < 1000 || y > 2999 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+    var dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+    return y + '-' + pad2(m) + '-' + pad2(d);
+  }
+
+  // dayFirst only matters when both parts are <= 12 (a genuine ambiguity).
+  function normaliseDate(v, opts) {
+    if (isBlank(v)) return null;
+    var s = String(v).trim();
+    var dayFirst = !!(opts && opts.dayFirst);
+    var m;
+
+    if ((m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/))) return validYMD(+m[1], +m[2], +m[3]);
+    if ((m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/))) {
+      var a = +m[1], b = +m[2], y = +m[3];
+      if (a > 12 && b <= 12) return validYMD(y, b, a);
+      if (b > 12 && a <= 12) return validYMD(y, a, b);
+      if (a > 12 && b > 12) return null;
+      return dayFirst ? validYMD(y, b, a) : validYMD(y, a, b);
+    }
+    if ((m = s.match(/^(\d{1,2})[ \-]([A-Za-z]{3,9})[ \-](\d{4})$/))) {
+      var mm1 = MONTHS[m[2].slice(0, 4).toLowerCase()] || MONTHS[m[2].slice(0, 3).toLowerCase()];
+      if (mm1) return validYMD(+m[3], mm1, +m[1]);
+      return null;
+    }
+    if ((m = s.match(/^([A-Za-z]{3,9})\.? (\d{1,2}),? (\d{4})$/))) {
+      var mm2 = MONTHS[m[1].slice(0, 3).toLowerCase()];
+      if (mm2) return validYMD(+m[3], mm2, +m[2]);
+      return null;
+    }
+    if ((m = s.match(/^(\d{8})$/))) {
+      return validYMD(+s.slice(0, 4), +s.slice(4, 6), +s.slice(6, 8));
+    }
+    if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})T/))) return validYMD(+m[1], +m[2], +m[3]);
+    return null;
+  }
+
+  function inferType(values) {
+    var seen = 0, num = 0, date = 0, email = 0, url = 0, bool = 0;
+    for (var i = 0; i < values.length; i++) {
+      var v = values[i];
+      if (isBlank(v)) continue;
+      seen++;
+      var s = String(v).trim();
+      if (toNumber(s) !== null) num++;
+      else if (normaliseDate(s, {}) !== null || normaliseDate(s, { dayFirst: true }) !== null) date++;
+      else if (EMAIL_RE.test(s)) email++;
+      else if (URL_RE.test(s)) url++;
+      else if (/^(true|false|yes|no)$/i.test(s)) bool++;
+    }
+    if (!seen) return 'empty';
+    // A handful of bad values should not demote a whole column: five dates and
+    // one impossible date is a date column with an exception, and the profile
+    // reports that count separately. Half-and-half correctly stays 'text'.
+    var t = seen * 0.8;
+    if (num >= t) return 'number';
+    if (date >= t) return 'date';
+    if (email >= t) return 'email';
+    if (url >= t) return 'url';
+    if (bool >= t) return 'boolean';
+    return 'text';
+  }
+
+  function matchesType(type, s) {
+    switch (type) {
+      case 'number': return toNumber(s) !== null;
+      case 'date': return normaliseDate(s, {}) !== null || normaliseDate(s, { dayFirst: true }) !== null;
+      case 'email': return EMAIL_RE.test(s);
+      case 'url': return URL_RE.test(s);
+      case 'boolean': return /^(true|false|yes|no)$/i.test(s);
+      default: return true;
+    }
+  }
+
+  function profileColumn(values) {
+    var nonEmpty = [], freq = Object.create(null), blank = 0;
+    for (var i = 0; i < values.length; i++) {
+      var v = values[i];
+      if (isBlank(v)) { blank++; continue; }
+      var s = String(v).trim();
+      nonEmpty.push(s);
+      freq[s] = (freq[s] || 0) + 1;
+    }
+    var top = Object.keys(freq)
+      .sort(function (a, b) { return freq[b] - freq[a] || (a < b ? -1 : 1); })
+      .slice(0, 5)
+      .map(function (k) { return { value: k, count: freq[k] }; });
+
+    var out = {
+      type: inferType(values),
+      total: values.length,
+      filled: nonEmpty.length,
+      blank: blank,
+      fillRate: values.length ? nonEmpty.length / values.length : 0,
+      distinct: Object.keys(freq).length,
+      top: top
+    };
+
+    out.typeExceptions = (out.type === 'empty' || out.type === 'text')
+      ? 0
+      : nonEmpty.filter(function (s) { return !matchesType(out.type, s); }).length;
+
+    if (out.type === 'number') {
+      var nums = nonEmpty.map(toNumber).filter(function (n) { return n !== null; }).sort(function (a, b) { return a - b; });
+      if (nums.length) {
+        out.min = nums[0];
+        out.max = nums[nums.length - 1];
+        out.median = nums.length % 2 ? nums[(nums.length - 1) / 2]
+          : (nums[nums.length / 2 - 1] + nums[nums.length / 2]) / 2;
+        out.sum = nums.reduce(function (a, b) { return a + b; }, 0);
+      }
+    }
+    return out;
+  }
+
+  function profileTable(table) {
+    return table.headers.map(function (h, c) {
+      var col = table.rows.map(function (r) { return r[c]; });
+      var p = profileColumn(col);
+      p.header = h;
+      p.index = c;
+      return p;
+    });
+  }
+
+  // ------------------------------------------------------------ field ops
+
+  function titleCase(s) {
+    return s.toLowerCase().replace(/(^|[\s\-\/\.'\(])([a-z\u00e0-\u00ff])/g, function (_, a, b) { return a + b.toUpperCase(); });
+  }
+
+  function normaliseEmail(v) {
+    if (isBlank(v)) return null;
+    var s = String(v).trim().toLowerCase();
+    return EMAIL_RE.test(s) ? s : null;
+  }
+
+  function normalisePhone(v) {
+    if (isBlank(v)) return null;
+    var s = String(v).trim();
+    var plus = s.charAt(0) === '+';
+    var digits = s.replace(/\D/g, '');
+    if (!digits) return null;
+    return (plus ? '+' : '') + digits;
+  }
+
+  // ------------------------------------------------------------- cleaning
+
+  function newLog() { return []; }
+
+  function pushLog(log, op, detail, cells) {
+    if (cells > 0) log.push({ op: op, detail: detail, cells: cells });
+  }
+
+  var DEFAULT_PLAN = {
+    trim: true,
+    collapseSpaces: true,
+    dropEmptyRows: true,
+    dropDuplicateRows: false,
+    caseOp: { mode: 'none', cols: 'all' },
+    dates: { on: false, dayFirst: false, cols: 'all' },
+    emails: { on: false, cols: 'all' },
+    phones: { on: false, cols: 'all' },
+    dedupe: { on: false, keyCols: [], keep: 'first' },
+    dropColumns: [],
+    filter: { on: false, col: 0, op: 'notEmpty', value: '' }
+  };
+
+  function pickCols(spec, width) {
+    if (spec === 'all' || spec == null) {
+      var all = [];
+      for (var i = 0; i < width; i++) all.push(i);
+      return all;
+    }
+    return spec.filter(function (c) { return c >= 0 && c < width; });
+  }
+
+  // Apply a plan in a fixed, documented order. Returns a new table + change log.
+  function applyPlan(table, plan) {
+    plan = plan || {};
+    var p = {};
+    Object.keys(DEFAULT_PLAN).forEach(function (k) {
+      p[k] = plan[k] === undefined ? DEFAULT_PLAN[k] : plan[k];
+    });
+
+    var rows = table.rows.map(function (r) { return r.slice(); });
+    var headers = table.headers.slice();
+    var log = newLog();
+    var width = headers.length;
+
+    // 1. trim / collapse
+    if (p.trim || p.collapseSpaces) {
+      var cells = 0;
+      for (var r = 0; r < rows.length; r++) {
+        for (var c = 0; c < width; c++) {
+          var before = rows[r][c];
+          var after = String(before == null ? '' : before);
+          if (p.trim) after = after.trim();
+          if (p.collapseSpaces) after = after.replace(/[ \t\u00a0]+/g, ' ');
+          if (after !== before) { rows[r][c] = after; cells++; }
+        }
+      }
+      pushLog(log, 'trim', 'Trimmed and collapsed whitespace', cells);
+    }
+
+    // 2. case
+    if (p.caseOp && p.caseOp.mode && p.caseOp.mode !== 'none') {
+      var cols = pickCols(p.caseOp.cols, width), changed = 0;
+      for (var r2 = 0; r2 < rows.length; r2++) {
+        for (var k = 0; k < cols.length; k++) {
+          var c2 = cols[k], v = rows[r2][c2];
+          if (isBlank(v)) continue;
+          var out = p.caseOp.mode === 'upper' ? String(v).toUpperCase()
+            : p.caseOp.mode === 'lower' ? String(v).toLowerCase()
+              : titleCase(String(v));
+          if (out !== v) { rows[r2][c2] = out; changed++; }
+        }
+      }
+      pushLog(log, 'case', 'Case set to ' + p.caseOp.mode, changed);
+    }
+
+    // 3. dates
+    if (p.dates && p.dates.on) {
+      var dcols = pickCols(p.dates.cols, width), dchanged = 0, dfail = 0;
+      for (var r3 = 0; r3 < rows.length; r3++) {
+        for (var d = 0; d < dcols.length; d++) {
+          var cd = dcols[d], dv = rows[r3][cd];
+          if (isBlank(dv)) continue;
+          var iso = normaliseDate(dv, { dayFirst: !!p.dates.dayFirst });
+          if (iso && iso !== dv) { rows[r3][cd] = iso; dchanged++; }
+          else if (!iso) dfail++;
+        }
+      }
+      pushLog(log, 'dates', 'Dates normalised to YYYY-MM-DD' + (dfail ? ' (' + dfail + ' unparseable left untouched)' : ''), dchanged);
+    }
+
+    // 4. emails
+    if (p.emails && p.emails.on) {
+      var ecols = pickCols(p.emails.cols, width), echanged = 0;
+      for (var r4 = 0; r4 < rows.length; r4++) {
+        for (var e = 0; e < ecols.length; e++) {
+          var ce = ecols[e], ev = rows[r4][ce];
+          if (isBlank(ev)) continue;
+          var ne = normaliseEmail(ev);
+          if (ne && ne !== ev) { rows[r4][ce] = ne; echanged++; }
+        }
+      }
+      pushLog(log, 'emails', 'Emails lowercased and validated', echanged);
+    }
+
+    // 5. phones
+    if (p.phones && p.phones.on) {
+      var pcols = pickCols(p.phones.cols, width), pchanged = 0;
+      for (var r5 = 0; r5 < rows.length; r5++) {
+        for (var q = 0; q < pcols.length; q++) {
+          var cp = pcols[q], pv = rows[r5][cp];
+          if (isBlank(pv)) continue;
+          var np = normalisePhone(pv);
+          if (np && np !== pv) { rows[r5][cp] = np; pchanged++; }
+        }
+      }
+      pushLog(log, 'phones', 'Phone numbers reduced to digits', pchanged);
+    }
+
+    // 6. drop fully empty rows
+    if (p.dropEmptyRows) {
+      var before6 = rows.length;
+      rows = rows.filter(function (r) { return r.some(function (v) { return !isBlank(v); }); });
+      pushLog(log, 'dropEmptyRows', 'Removed rows where every cell was blank', before6 - rows.length);
+    }
+
+    // 7. exact duplicate rows
+    if (p.dropDuplicateRows) {
+      var before7 = rows.length, seen = Object.create(null);
+      rows = rows.filter(function (r) {
+        var key = r.join('\u0001');
+        if (seen[key]) return false;
+        seen[key] = true;
+        return true;
+      });
+      pushLog(log, 'dropDuplicateRows', 'Removed exact duplicate rows', before7 - rows.length);
+    }
+
+    // 8. dedupe on key columns
+    if (p.dedupe && p.dedupe.on) {
+      var keys = pickCols(p.dedupe.keyCols, width);
+      if (!keys.length) {
+        keys = [];
+        for (var z = 0; z < width; z++) keys.push(z);
+      }
+      var before8 = rows.length;
+      if (p.dedupe.keep === 'last') rows.reverse();
+      var seen8 = Object.create(null);
+      rows = rows.filter(function (r) {
+        var key = keys.map(function (c) { return String(r[c]).trim().toLowerCase(); }).join('\u0001');
+        if (seen8[key]) return false;
+        seen8[key] = true;
+        return true;
+      });
+      if (p.dedupe.keep === 'last') rows.reverse();
+      pushLog(log, 'dedupe', 'Kept ' + p.dedupe.keep + ' per key (' + keys.map(function (c) { return headers[c]; }).join(', ') + ')', before8 - rows.length);
+    }
+
+    // 9. filter
+    if (p.filter && p.filter.on) {
+      var before9 = rows.length, fc = p.filter.col, fv = String(p.filter.value == null ? '' : p.filter.value).toLowerCase();
+      rows = rows.filter(function (r) {
+        var cell = String(r[fc] == null ? '' : r[fc]);
+        switch (p.filter.op) {
+          case 'equals': return cell.trim().toLowerCase() === fv;
+          case 'notEquals': return cell.trim().toLowerCase() !== fv;
+          case 'contains': return cell.toLowerCase().indexOf(fv) !== -1;
+          case 'notEmpty': return cell.trim() !== '';
+          case 'isEmpty': return cell.trim() === '';
+          case 'gt': var ng = toNumber(cell), tg = toNumber(p.filter.value); return ng !== null && tg !== null && ng > tg;
+          case 'lt': var nl = toNumber(cell), tl = toNumber(p.filter.value); return nl !== null && tl !== null && nl < tl;
+          default: return true;
+        }
+      });
+      pushLog(log, 'filter', 'Rows filtered: ' + p.filter.op + (fv ? ' "' + p.filter.value + '"' : ''), before9 - rows.length);
+    }
+
+    // 10. drop columns (after every column-indexed op)
+    var keep = [], newHeaders = [], dropped = [];
+    var dropSet = {};
+    (p.dropColumns || []).forEach(function (c) { dropSet[c] = true; });
+    for (var c10 = 0; c10 < width; c10++) {
+      if (dropSet[c10]) { dropped.push(headers[c10]); continue; }
+      keep.push(c10); newHeaders.push(headers[c10]);
+    }
+    if (dropped.length) {
+      rows = rows.map(function (r) { return keep.map(function (c) { return r[c]; }); });
+      headers = newHeaders;
+      pushLog(log, 'dropColumns', 'Dropped column(s): ' + dropped.join(', '), dropped.length);
+    }
+
+    return { table: { headers: headers, rows: rows, width: headers.length, delimiter: table.delimiter }, log: log };
+  }
+
+  function summariseLog(log) {
+    var cells = 0, rowsAffected = 0;
+    log.forEach(function (e) {
+      if (e.op === 'dropEmptyRows' || e.op === 'dropDuplicateRows' || e.op === 'dedupe' || e.op === 'filter') rowsAffected += e.cells;
+      else if (e.op === 'dropColumns') rowsAffected += 0;
+      else cells += e.cells;
+    });
+    return { operations: log.length, cellsChanged: cells, rowsAffected: rowsAffected };
+  }
+
+  // ---------------------------------------------------------------- join
+
+  function joinTables(left, right, opts) {
+    opts = opts || {};
+    var lk = opts.leftKey, rk = opts.rightKey, how = opts.how || 'left';
+    var rIndex = Object.create(null);
+    for (var i = 0; i < right.rows.length; i++) {
+      var key = String(right.rows[i][rk]).trim().toLowerCase();
+      if (!rIndex[key]) rIndex[key] = [];
+      rIndex[key].push(right.rows[i]);
+    }
+    // right's key column is not repeated; other columns are appended
+    var rKeep = [], rHeaders = [];
+    for (var c = 0; c < right.headers.length; c++) {
+      if (c === rk) continue;
+      rKeep.push(c); rHeaders.push(right.headers[c]);
+    }
+    var headers = left.headers.concat(rHeaders);
+    var rows = [], matched = 0, unmatched = 0;
+
+    for (var r = 0; r < left.rows.length; r++) {
+      var lrow = left.rows[r];
+      var k = String(lrow[lk]).trim().toLowerCase();
+      var hits = rIndex[k];
+      if (hits && hits.length) {
+        matched++;
+        for (var h = 0; h < hits.length; h++) {
+          rows.push(lrow.concat(rKeep.map(function (c) { return hits[h][c]; })));
+        }
+      } else {
+        unmatched++;
+        if (how === 'left') {
+          rows.push(lrow.concat(rKeep.map(function () { return ''; })));
+        }
+      }
+    }
+    return {
+      table: { headers: headers, rows: rows, width: headers.length, delimiter: left.delimiter },
+      stats: { matched: matched, unmatched: unmatched, inner: how === 'inner' }
+    };
+  }
+
+  var API = {
+    parseCSV: parseCSV,
+    sniffDelimiter: sniffDelimiter,
+    serializeCSV: serializeCSV,
+    uniqueHeaders: uniqueHeaders,
+    profileColumn: profileColumn,
+    profileTable: profileTable,
+    inferType: inferType,
+    normaliseDate: normaliseDate,
+    normaliseEmail: normaliseEmail,
+    normalisePhone: normalisePhone,
+    toNumber: toNumber,
+    titleCase: titleCase,
+    applyPlan: applyPlan,
+    summariseLog: summariseLog,
+    joinTables: joinTables,
+    DEFAULT_PLAN: DEFAULT_PLAN,
+    isBlank: isBlank
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+  root.CleanRoomEngine = API;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+</script>
+<script>
+/* CLEAN ROOM — demo gate.
+   The free demo is the SAME engine and the SAME interface as the paid build.
+   The only difference is a 25-row load limit, stated on screen, so a visitor
+   can verify the product works on their own file before paying anything.
+
+   No network calls. The one href in this file is a plain link, never a request. */
+(function () {
+  'use strict';
+
+  var LIMIT = 25;
+  var SHOP = 'https://biglolos.gumroad.com/l/clean-room?utm_campaign=clean-room-demo';
+
+  var E = window.CleanRoomEngine;
+  var parse = E.parseCSV;
+
+  function announce(total) {
+    var bar = document.getElementById('demo-bar');
+    if (!bar) return;
+    document.getElementById('demo-total').textContent = total.toLocaleString();
+    document.getElementById('demo-limit').textContent = String(LIMIT);
+    var buy = document.getElementById('demo-buy');
+    if (buy) buy.setAttribute('href', SHOP);
+    bar.hidden = false;
+  }
+
+  E.parseCSV = function (text) {
+    var table = parse(text);
+    if (table && table.rows && table.rows.length > LIMIT) {
+      var total = table.rows.length;
+      announce(total);
+      table.rows = table.rows.slice(0, LIMIT);
+      table.demoLimitedFrom = total;
+    }
+    return table;
+  };
+})();
+
+/* CLEAN ROOM — interface. Talks only to window.CleanRoomEngine and the DOM.
+   No fetch, no XHR, no remote assets: every byte of work happens in this tab. */
+(function () {
+  'use strict';
+
+  var E = window.CleanRoomEngine;
+  var $ = function (id) { return document.getElementById(id); };
+  var state = { table: null, cleaned: null, log: [], profile: [], fileName: 'data', merged: null };
+
+  // ------------------------------------------------------------- utilities
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  function fmt(n) {
+    if (n == null) return '';
+    if (typeof n === 'number') {
+      if (!isFinite(n)) return '';
+      var rounded = Math.abs(n) >= 1000 ? Math.round(n) : Math.round(n * 1000) / 1000;
+      return String(rounded).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    }
+    return String(n);
+  }
+
+  function pct(x) { return (x * 100).toFixed(0) + '%'; }
+
+  function show(node, on) { if (node) node.hidden = !on; }
+
+  function err(msg) {
+    var box = $('load-err');
+    if (!box) return;
+    if (!msg) { box.hidden = true; box.textContent = ''; return; }
+    box.hidden = false;
+    box.textContent = msg;
+  }
+
+  // ------------------------------------------------------------------ table
+
+  function cellClass(type, value) {
+    if (E.isBlank(value)) return 'tc-empty';
+    if (type === 'number') return E.toNumber(value) !== null ? 'tc-number' : '';
+    if (type === 'date') return E.normaliseDate(value, { dayFirst: true }) || E.normaliseDate(value, {}) ? 'tc-date' : '';
+    if (type === 'email') return /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(String(value).trim()) ? 'tc-email' : 'tc-bad';
+    return '';
+  }
+
+  function renderTable(table, profile, limit) {
+    if (!table || !table.headers.length) {
+      var e = el('div', 'empty', 'Load a CSV to begin.');
+      return e;
+    }
+    limit = limit || 200;
+    var wrap = document.createDocumentFragment();
+    var shown = Math.min(table.rows.length, limit);
+    if (table.rows.length > shown) {
+      var n = el('div', 'note');
+      n.appendChild(el('b', null, 'Showing ' + shown + ' of ' + fmt(table.rows.length) + ' rows.'));
+      n.appendChild(document.createTextNode(' Every row is still included in exports.'));
+      wrap.appendChild(n);
+    }
+    var t = el('table', 'data');
+    var thead = el('thead'), tr = el('tr');
+    var thn = el('th', 'rownum', '#');
+    tr.appendChild(thn);
+    for (var c = 0; c < table.headers.length; c++) {
+      var th = el('th', null, table.headers[c]);
+      var p = profile && profile[c];
+      if (p) {
+        var sub = p.type;
+        if (p.typeExceptions) sub += ' · ' + p.typeExceptions + ' invalid';
+        if (p.fillRate < 1) sub += ' · ' + pct(p.fillRate) + ' filled';
+        th.appendChild(el('span', 'typ', sub));
+      }
+      tr.appendChild(th);
+    }
+    thead.appendChild(tr);
+    t.appendChild(thead);
+
+    var tbody = el('tbody');
+    for (var r = 0; r < shown; r++) {
+      var row = el('tr');
+      row.appendChild(el('td', 'rownum', String(r + 1)));
+      for (var c2 = 0; c2 < table.headers.length; c2++) {
+        var v = table.rows[r][c2];
+        var type = profile && profile[c2] ? profile[c2].type : 'text';
+        var td = el('td', cellClass(type, v), E.isBlank(v) ? '—' : String(v));
+        if (!E.isBlank(v) && String(v).length > 44) td.title = String(v);
+        row.appendChild(td);
+      }
+      tbody.appendChild(row);
+    }
+    t.appendChild(tbody);
+    wrap.appendChild(t);
+    return wrap;
+  }
+
+  function paintPreview() {
+    var pane = $('pane-preview');
+    pane.innerHTML = '';
+    pane.appendChild(renderTable(state.cleaned || state.table, state.profile, 200));
+  }
+
+  // --------------------------------------------------------------- profile
+
+  function paintProfile() {
+    var pane = $('pane-profile');
+    pane.innerHTML = '';
+    if (!state.table) { pane.appendChild(el('div', 'empty', 'Load a CSV to begin.')); return; }
+
+    var pad = el('div', 'pad');
+    var t = el('table', 'kv');
+    var head = el('tr');
+    ['Column', 'Type', 'Filled', 'Distinct', 'Key figures', 'Most common'].forEach(function (h) {
+      head.appendChild(el('th', null, h));
+    });
+    t.appendChild(head);
+
+    state.profile.forEach(function (p) {
+      var tr = el('tr');
+      tr.appendChild(el('td', 'name', p.header));
+      tr.appendChild(el('td', null, p.type + (p.typeExceptions ? ' (' + p.typeExceptions + ' invalid)' : '')));
+      var filled = el('td');
+      var bar = el('span', 'bar');
+      bar.style.width = Math.max(2, Math.round(p.fillRate * 60)) + 'px';
+      filled.appendChild(el('span', 'num', pct(p.fillRate)));
+      filled.appendChild(document.createTextNode(' '));
+      filled.appendChild(bar);
+      filled.appendChild(document.createTextNode(p.filled + '/' + p.total));
+      tr.appendChild(filled);
+      tr.appendChild(el('td', 'num', fmt(p.distinct)));
+
+      var key = '';
+      if (p.type === 'number') {
+        key = 'min ' + fmt(p.min) + ' · med ' + fmt(p.median) + ' · max ' + fmt(p.max) + ' · sum ' + fmt(p.sum);
+      } else if (p.type === 'date') {
+        var ds = state.table.rows.map(function (r) { return E.normaliseDate(r[p.index], { dayFirst: true }) || E.normaliseDate(r[p.index], {}); }).filter(Boolean).sort();
+        key = ds.length ? ds[0] + ' → ' + ds[ds.length - 1] : '';
+      } else {
+        key = p.blank ? p.blank + ' blank' : '';
+      }
+      tr.appendChild(el('td', null, key));
+
+      var top = p.top.slice(0, 3).map(function (x) { return x.value + ' (' + x.count + ')'; }).join(', ');
+      tr.appendChild(el('td', null, top));
+      t.appendChild(tr);
+    });
+
+    pad.appendChild(t);
+    pane.appendChild(pad);
+  }
+
+  // --------------------------------------------------------------- changes
+
+  function paintChanges() {
+    var pane = $('pane-changes');
+    pane.innerHTML = '';
+    if (!state.cleaned) { pane.appendChild(el('div', 'empty', 'Run a clean to see exactly what changed.')); return; }
+
+    var sum = E.summariseLog(state.log);
+    var pad = el('div', 'pad');
+    if (!state.log.length) {
+      pad.appendChild(el('div', 'note', 'No cells needed changing. Your data was already clean on these rules.'));
+    } else {
+      var t = el('table', 'kv');
+      var head = el('tr');
+      ['Operation', 'What it did', 'Changed'].forEach(function (h) { head.appendChild(el('th', null, h)); });
+      t.appendChild(head);
+      state.log.forEach(function (e) {
+        var tr = el('tr', 'logrow');
+        tr.appendChild(el('td', 'op', e.op));
+        tr.appendChild(el('td', null, e.detail));
+        tr.appendChild(el('td', 'cells', fmt(e.cells)));
+        t.appendChild(tr);
+      });
+      pad.appendChild(t);
+    }
+
+    var s = el('div', 'summary');
+    s.innerHTML = 'Rows in: <b>' + fmt(state.table.rows.length) + '</b> → out: <b>' + fmt(state.cleaned.rows.length) +
+      '</b><br>Columns: <b>' + fmt(state.table.headers.length) + '</b> → <b>' + fmt(state.cleaned.headers.length) +
+      '</b><br>Cells rewritten: <b>' + fmt(sum.cellsChanged) + '</b> · rows added or removed: <b>' + fmt(Math.abs(state.cleaned.rows.length - state.table.rows.length)) + '</b>';
+    pad.appendChild(s);
+    pane.appendChild(pad);
+  }
+
+  // ------------------------------------------------------------ load a file
+
+  function loadText(text, name) {
+    err('');
+    if (!text || !text.trim()) { err('That file is empty.'); return; }
+    var table;
+    try { table = E.parseCSV(text); }
+    catch (ex) { err('Could not parse that file: ' + ex.message); return; }
+    if (!table.headers.length) { err('No header row found. The first line of the file must name the columns.'); return; }
+    if (!table.rows.length) { err('Headers found but no data rows.'); return; }
+
+    state.table = table;
+    state.cleaned = null;
+    state.log = [];
+    state.profile = E.profileTable(table);
+    state.fileName = (name || 'data').replace(/\.[^.]+$/, '') || 'data';
+
+    $('file-meta').innerHTML = '';
+    [['rows', fmt(table.rows.length)], ['columns', fmt(table.headers.length)],
+     ['delimiter', table.delimiter === '\t' ? 'tab' : table.delimiter],
+     ['file', name || 'pasted']].forEach(function (pair) {
+      var sp = el('span');
+      sp.appendChild(el('b', null, pair[1]));
+      sp.appendChild(document.createTextNode(' ' + pair[0]));
+      $('file-meta').appendChild(sp);
+    });
+
+    show($('ops-card'), true);
+    show($('export-card'), true);
+    show($('merge-card'), true);
+    buildColumnPickers();
+    paintPreview();
+    paintProfile();
+    paintChanges();
+    tab('preview');
+  }
+
+  function readFile(file) {
+    if (!file) return;
+    if (file.size > 60 * 1024 * 1024) { err('That file is over 60 MB. Split it first.'); return; }
+    var reader = new FileReader();
+    reader.onload = function () { loadText(String(reader.result), file.name); };
+    reader.onerror = function () { err('The browser could not read that file.'); };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  // ------------------------------------------------------- column pickers
+
+  function fillMulti(selId, headers) {
+    var sel = $(selId);
+    if (!sel) return;
+    sel.innerHTML = '';
+    headers.forEach(function (h, i) {
+      var o = el('option', null, h || ('column ' + (i + 1)));
+      o.value = String(i);
+      sel.appendChild(o);
+    });
+  }
+
+  function chosen(selId) {
+    var sel = $(selId);
+    if (!sel) return false;
+    var out = [];
+    for (var i = 0; i < sel.options.length; i++) {
+      if (sel.options[i].selected) out.push(Number(sel.options[i].value));
+    }
+    return out.length ? out : false;
+  }
+
+  function buildColumnPickers() {
+    var h = state.table.headers;
+    ['case-cols', 'dates-cols', 'emails-cols', 'phones-cols', 'dedupe-cols', 'merge-left', 'merge-right'].forEach(function (id) {
+      if ($(id)) fillMulti(id, h);
+    });
+    var f = $('filter-col');
+    if (f) {
+      f.innerHTML = '';
+      h.forEach(function (name, i) {
+        var o = el('option', null, name || ('column ' + (i + 1)));
+        o.value = String(i);
+        f.appendChild(o);
+      });
+    }
+    var dc = $('drop-cols');
+    if (dc) {
+      dc.innerHTML = '';
+      h.forEach(function (name, i) {
+        var lab = el('label', 'chk');
+        var box = document.createElement('input');
+        box.type = 'checkbox';
+        box.value = String(i);
+        box.setAttribute('data-dropcol', '1');
+        lab.appendChild(box);
+        lab.appendChild(document.createTextNode(name || ('column ' + (i + 1))));
+        dc.appendChild(lab);
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------- plan
+
+  function buildPlan() {
+    var drop = [];
+    Array.prototype.forEach.call(document.querySelectorAll('[data-dropcol]'), function (b) {
+      if (b.checked) drop.push(Number(b.value));
+    });
+    return {
+      trim: $('opt-trim').checked,
+      collapseSpaces: $('opt-collapse').checked,
+      dropEmptyRows: $('opt-blank').checked,
+      dropDuplicateRows: $('opt-redupe').checked,
+      caseOp: {
+        mode: $('opt-case').checked ? $('case-mode').value : 'none',
+        cols: chosen('case-cols')
+      },
+      dates: { on: $('opt-dates').checked, dayFirst: $('opt-dayfirst').checked, cols: chosen('dates-cols') },
+      emails: { on: $('opt-emails').checked, cols: chosen('emails-cols') },
+      phones: { on: $('opt-phones').checked, cols: chosen('phones-cols') },
+      dedupe: { on: $('opt-dedupe').checked, keyCols: chosen('dedupe-cols') || [], keep: $('dedupe-keep').value },
+      dropColumns: drop,
+      filter: {
+        on: $('opt-filter').checked,
+        col: Number($('filter-col').value || 0),
+        op: $('filter-op').value,
+        value: $('filter-value').value
+      }
+    };
+  }
+
+  function run() {
+    if (!state.table) return;
+    var plan = buildPlan();
+    var out = E.applyPlan(state.table, plan);
+    state.cleaned = out.table;
+    state.log = out.log;
+    paintChanges();
+    paintPreview();
+    tab('changes');
+    var sum = E.summariseLog(out.log);
+    $('run-note').textContent = out.log.length
+      ? out.log.length + ' operation' + (out.log.length === 1 ? '' : 's') + ' applied · ' +
+        fmt(sum.cellsChanged) + ' cells rewritten · ' + fmt(state.table.rows.length - out.table.rows.length) + ' rows removed'
+      : 'Nothing changed — this data was already clean on those rules.';
+  }
+
+  // -------------------------------------------------------------- downloads
+
+  function download(text, filename, mime) {
+    var blob = new Blob([text], { type: (mime || 'text/plain') + ';charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 0);
+  }
+
+  function changeLogText() {
+    var lines = ['CLEAN ROOM — change log',
+      'file: ' + state.fileName,
+      'generated: ' + new Date().toISOString(),
+      ''];
+    lines.push('rows:   ' + state.table.rows.length + ' -> ' + state.cleaned.rows.length);
+    lines.push('cols:   ' + state.table.headers.length + ' -> ' + state.cleaned.headers.length);
+    lines.push('');
+    lines.push('column');
+    state.profile.forEach(function (p) {
+      lines.push('  ' + p.header + '  [' + p.type + ']  filled ' + pct(p.fillRate) + '  distinct ' + p.distinct);
+    });
+    lines.push('');
+    lines.push('operations');
+    if (!state.log.length) lines.push('  none — no cell needed changing');
+    state.log.forEach(function (e) {
+      lines.push('  ' + e.op.toUpperCase() + ': ' + e.detail + '  (' + e.cells + ')');
+    });
+    var sum = E.summariseLog(state.log);
+    lines.push('');
+    lines.push('cells rewritten: ' + sum.cellsChanged);
+    return lines.join('\r\n');
+  }
+
+  function profileText() {
+    var head = ['column', 'type', 'filled', 'blank', 'fill_rate', 'distinct', 'min', 'median', 'max', 'sum', 'most_common'];
+    var rows = [head.join(',')];
+    state.profile.forEach(function (p) {
+      rows.push([p.header, p.type, p.filled, p.blank, p.fillRate.toFixed(4), p.distinct,
+        p.min == null ? '' : p.min, p.median == null ? '' : p.median, p.max == null ? '' : p.max,
+        p.sum == null ? '' : p.sum, (p.top[0] ? p.top[0].value : '')
+      ].map(function (v) {
+        var s = String(v == null ? '' : v);
+        return /[",]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      }).join(','));
+    });
+    return rows.join('\r\n') + '\r\n';
+  }
+
+  // ------------------------------------------------------------------ merge
+
+  function mergeFile(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var right;
+      try { right = E.parseCSV(String(reader.result)); }
+      catch (ex) { err('The second file could not be parsed: ' + ex.message); return; }
+      if (!right.headers.length || !right.rows.length) { err('The second file has no usable rows.'); return; }
+      state.merged = right;
+      var sel = $('merge-right');
+      sel.innerHTML = '';
+      right.headers.forEach(function (h, i) {
+        var o = el('option', null, h);
+        o.value = String(i);
+        sel.appendChild(o);
+      });
+      $('merge-status').textContent = 'second file: ' + fmt(right.rows.length) + ' rows · ' + fmt(right.headers.length) + ' columns';
+      show($('merge-controls'), true);
+    };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  function doMerge() {
+    if (!state.table || !state.merged) return;
+    var out = E.joinTables(state.table, state.merged, {
+      leftKey: Number($('merge-left').value || 0),
+      rightKey: Number($('merge-right').value || 0),
+      how: $('merge-how').value
+    });
+    state.table = out.table;
+    state.cleaned = null;
+    state.log = [];
+    state.profile = E.profileTable(out.table);
+    buildColumnPickers();
+    paintPreview();
+    paintProfile();
+    paintChanges();
+    $('run-note').textContent = 'Merged: ' + fmt(out.stats.matched) + ' rows matched, ' + fmt(out.stats.unmatched) + ' unmatched.';
+    tab('preview');
+  }
+
+  // ------------------------------------------------------------------ tabs
+
+  function tab(name) {
+    ['preview', 'profile', 'changes'].forEach(function (t) {
+      var btn = document.querySelector('[data-tab="' + t + '"]');
+      var pane = $('pane-' + t);
+      var on = t === name;
+      if (btn) btn.classList.toggle('active', on);
+      if (pane) pane.hidden = !on;
+    });
+  }
+
+  // ------------------------------------------------------------------ wire
+
+  function wire() {
+    var drop = $('drop'), file = $('file');
+    file.addEventListener('change', function () { readFile(file.files[0]); file.value = ''; });
+    ['dragenter', 'dragover'].forEach(function (ev) {
+      drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); });
+    });
+    ['dragleave', 'drop'].forEach(function (ev) {
+      drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('over'); });
+    });
+    drop.addEventListener('drop', function (e) {
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]);
+    });
+
+    $('paste-toggle').addEventListener('click', function () {
+      var ta = $('paste'), btn = $('paste-load');
+      show(ta, ta.hidden); show(btn, btn.hidden);
+      if (!ta.hidden) ta.focus();
+    });
+    $('paste-load').addEventListener('click', function () { loadText($('paste').value, 'pasted'); });
+
+    $('run').addEventListener('click', run);
+    document.addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); run(); }
+    });
+
+    $('dl-csv').addEventListener('click', function () {
+      var t = state.cleaned || state.table;
+      if (t) download(E.serializeCSV(t), state.fileName + (state.cleaned ? '-cleaned' : '') + '.csv', 'text/csv');
+    });
+    $('dl-log').addEventListener('click', function () {
+      if (state.cleaned) download(changeLogText(), state.fileName + '-changelog.txt');
+      else download('Run a clean first.\r\n', state.fileName + '-changelog.txt');
+    });
+    $('dl-profile').addEventListener('click', function () {
+      if (state.profile.length) download(profileText(), state.fileName + '-profile.csv', 'text/csv');
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (b) {
+      b.addEventListener('click', function () { tab(b.getAttribute('data-tab')); });
+    });
+
+    $('merge-file').addEventListener('change', function (e) { mergeFile(e.target.files[0]); e.target.value = ''; });
+    $('merge-go').addEventListener('click', doMerge);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
+  else wire();
+
+  // expose for the smoke test only
+  window.CleanRoomUI = { loadText: loadText, run: run, state: state, buildPlan: buildPlan, changeLogText: changeLogText };
+})();
+
+</script>
+
+</body>
+</html>
